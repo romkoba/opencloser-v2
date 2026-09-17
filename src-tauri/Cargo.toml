@@ -36,6 +36,6 @@ tokio-tungstenite = { version = "0.24", features = ["native-tls"] }
 futures-util = "0.3"
 uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
-keyring = "3"
+keyring = "4"
 kb-core = { path = "crates/kb-core" }
 hiring-core = { path = "crates/hiring-core" }
