@@ -1,6 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import type { ICP } from "../types";
 import { getProviderKey } from "../stores/keys.store";
+import { redact } from "../lib/redact";
 
 export interface LeadResult {
   name: string;
@@ -43,10 +44,13 @@ export async function analyzeCallTranscript(
   icp: string | null
 ): Promise<CallAnalysis> {
   const apiKey = await getProviderKey("gemini_api_key");
+  const sanitizedTranscript = redact(transcript).text;
+  const sanitizedLeadName = redact(leadName).text;
+  const sanitizedLeadCompany = redact(leadCompany).text;
   return invoke("analyze_call_transcript", {
-    transcript,
-    leadName,
-    leadCompany,
+    transcript: sanitizedTranscript,
+    leadName: sanitizedLeadName,
+    leadCompany: sanitizedLeadCompany,
     icp,
     apiKey: apiKey || undefined,
   });

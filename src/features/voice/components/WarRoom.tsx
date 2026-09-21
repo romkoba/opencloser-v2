@@ -8,8 +8,11 @@ import { Lead, ICP } from "../../../types";
 import type { AIPersona } from "../../../types/persona";
 import { createCallerEngine, CallerEngine, CallState, TranscriptLine } from "../lib/caller-engine";
 import { analyzeEmotions, EmotionAxes, EmotionShift } from "../lib/emotion-engine";
-import { detectObjectionInTranscript, ObjectionMatch } from "../lib/objection-engine";
+import { detectObjectionInTranscript, ObjectionMatch, DEFAULT_ARCHETYPES } from "../lib/objection-engine";
 import { coachAdvise, createDebouncedCoach, type CoachAdvice } from "../lib/coach-agent";
+import { advise, type AdvisorReadout, resolveReadoutPlaceholders } from "../lib/advisor/sales-advisor";
+import { computeTalkRatio, type TalkRatio } from "../lib/talk-ratio";
+import { auditAppend } from "../../../lib/audit-log";
 import { DeepgramTranscriber, normalizeDeepgramLanguage } from "../lib/deepgram";
 import { getProviderKey, hasAnyProviderKey, useKeysStore } from "../../../stores/keys.store";
 import { assertLeadCallable } from "../../../services/lead.service";
@@ -61,6 +64,10 @@ export function WarRoom({ lead, icp, onClose }: WarRoomProps) {
   const [activeObjection, setActiveObjection] = useState<ObjectionMatch | null>(null);
   const [objectionHistory, setObjectionHistory] = useState<ObjectionMatch[]>([]);
   const [coachAdvice, setCoachAdvice] = useState<CoachAdvice | null>(null);
+
+  // Sales Advisor & Talk Ratio
+  const [advisorReadout, setAdvisorReadout] = useState<AdvisorReadout | null>(null);
+  const [talkRatio, setTalkRatio] = useState<TalkRatio | null>(null);
 
   // Audio
   const audioContextRef = useRef<AudioContext | null>(null);
@@ -171,6 +178,60 @@ export function WarRoom({ lead, icp, onClose }: WarRoomProps) {
       }, 20000);
     }
   }, [transcript.length]);
+
+  // Real-time Sales Advisor + Talk Ratio updates
+  useEffect(() => {
+    if (transcript.length === 0) {
+      setTalkRatio(null);
+      setAdvisorReadout(null);
+      return;
+    }
+
+    const ratio = computeTalkRatio(transcript);
+    setTalkRatio(ratio);
+
+    const rawReadout = advise(
+      {
+        transcript,
+        language: persona.language === "uk" ? "uk" : "en",
+        meta: {
+          elapsedSec: elapsedSeconds,
+          productId: icp?.industry?.toLowerCase() || "opencloser",
+        },
+      },
+      DEFAULT_ARCHETYPES
+    );
+
+    let isCurrent = true;
+    resolveReadoutPlaceholders(
+      rawReadout.actions,
+      {
+        productId: icp?.industry?.toLowerCase() || "opencloser",
+        leadName: lead.name,
+        companyName: lead.company,
+        pain: icp?.painPoints?.[0] || undefined,
+      },
+      (event) => {
+        auditAppend(invoke, {
+          event: "kb.placeholder_unresolved",
+          actor: "system",
+          targetId: lead.id,
+          note: `Unresolved placeholder: ${event.placeholder} in ${event.actionKind} (${event.headline})`,
+        });
+      }
+    ).then((resolvedActions) => {
+      if (isCurrent) {
+        setAdvisorReadout({
+          ...rawReadout,
+          actions: resolvedActions,
+        });
+      }
+    });
+
+    return () => {
+      isCurrent = false;
+    };
+  }, [transcript, elapsedSeconds, persona.language, icp, lead.id, lead.name, lead.company]);
 
   const buildSystemPrompt = (): string => {
     return buildCallSystemPrompt(persona, currentAxes, icp, lead);
@@ -579,7 +640,7 @@ export function WarRoom({ lead, icp, onClose }: WarRoomProps) {
             outputAnalyser={outputAnalyserRef.current}
           />
 
-          {/* ── Right: Intel Panel ── */}
+          {/* ── Right: Intel Panel (Sales Advisor + Sensors) ── */}
           <IntelPanel
             sentiment={sentiment}
             sentimentLabel={sentimentLabel}
@@ -599,6 +660,8 @@ export function WarRoom({ lead, icp, onClose }: WarRoomProps) {
             isMuted={isMuted}
             onToggleMute={toggleMute}
             onEndCall={endCall}
+            advisorReadout={advisorReadout}
+            talkRatio={talkRatio}
           />
         </div>
       </div>

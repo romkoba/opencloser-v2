@@ -1,11 +1,13 @@
 import { useState, useEffect, useMemo } from "react";
 import {
   X, FileText, Brain, ShieldAlert, Lightbulb, Mail, Copy, CheckCircle2,
-  ArrowRight, TrendingUp, TrendingDown, Minus
+  ArrowRight, TrendingUp, TrendingDown, Minus, Calendar
 } from "lucide-react";
 import { analyzeCallTranscript } from "../../../services/ai.service";
 import { Lead, ICP } from "../../../types";
 import { buildSalesDebrief } from "../../crm/lib/debrief";
+import { buildIcs } from "../lib/next-step-ics";
+import { downloadIcs } from "../lib/ics-download";
 
 interface TranscriptEntry {
   id: string;
@@ -240,10 +242,33 @@ export function PostCallDebrief({ lead, icp, transcript, durationSeconds, onClos
 
                 {/* Next Steps */}
                 <div className="bg-[var(--wr-surface)] border border-[var(--wr-border)] rounded-2xl p-6 relative overflow-hidden group hover:border-[var(--wr-border-hover)] transition-all">
-                  <h3 className="flex items-center gap-2 text-[10px] font-mono text-gray-500 uppercase tracking-[0.15em] mb-5 relative z-10 font-bold">
-                    <div className="w-5 h-5 rounded-md bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center"><ArrowRight className="w-3 h-3 text-emerald-400" /></div>
-                    Execution Directives
-                  </h3>
+                  <div className="flex items-center justify-between mb-5 relative z-10">
+                    <h3 className="flex items-center gap-2 text-[10px] font-mono text-gray-500 uppercase tracking-[0.15em] font-bold">
+                      <div className="w-5 h-5 rounded-md bg-emerald-500/10 border border-emerald-500/20 flex items-center justify-center"><ArrowRight className="w-3 h-3 text-emerald-400" /></div>
+                      Execution Directives
+                    </h3>
+                    {localDebrief?.next_step?.date && (
+                      <button
+                        onClick={() => {
+                          const ics = buildIcs(
+                            {
+                              action: localDebrief.next_step!.action,
+                              date: localDebrief.next_step!.date,
+                              channel: localDebrief.next_step!.channel,
+                            },
+                            { id: lead.id, name: lead.name, company: lead.company, email: lead.email }
+                          );
+                          if (ics) {
+                            downloadIcs(ics, `next-step-${(lead.name || "lead").toLowerCase().replace(/\s+/g, "-")}.ics`);
+                          }
+                        }}
+                        className="flex items-center gap-1.5 text-[10px] font-mono text-emerald-400 bg-emerald-500/10 hover:bg-emerald-500/20 px-2.5 py-1 rounded-lg border border-emerald-500/20 transition-all btn-press"
+                      >
+                        <Calendar className="w-3 h-3" />
+                        Add to Calendar (.ics)
+                      </button>
+                    )}
+                  </div>
                   <ul className="space-y-2.5 relative z-10">
                     {analysis.nextSteps.map((step, i) => (
                       <li key={i} className="text-[13px] text-gray-300 bg-white/[0.02] border border-white/[0.05] hover:border-emerald-500/25 transition-all rounded-xl px-5 py-3.5 flex items-start gap-4">

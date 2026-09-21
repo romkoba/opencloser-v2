@@ -1,0 +1,56 @@
+{
+  "id": "innie-pro",
+  "version": 1,
+  "updated_at": "2026-09-20",
+  "language_primary": "uk",
+  "note": "Example playbook. Copy to <your-productId>.json and edit. Every {placeholder} in a script MUST resolve to a KB source before it reaches the rep.",
+  "entries": {
+    "opening": [
+      {
+        "headline_uk": "Дозвіл на дзвінок",
+        "headline_en": "Permission to proceed",
+        "script_uk": "Вітаю, це Роман з innie.pro. Дзвоню через {trigger_event}. У нас з вами 15 хвилин — я хочу поставити 3 запитання і зрозуміти чи ми взагалі релевантні. Ок?",
+        "script_en": "Hi, this is Roman from innie.pro. I'm calling because of {trigger_event}. We have 15 minutes — I want to ask 3 questions and see if we're relevant at all. Sound good?",
+        "framework": "Sandler upfront contract"
+      }
+    ],
+    "discovery": [
+      {
+        "headline_uk": "Як зараз обробляєте вхідні?",
+        "headline_en": "How do you handle inbound now?",
+        "script_uk": "Розкажіть, як ваша команда зараз обробляє нові вхідні заявки — від моменту, коли лід залишає форму, до першого дзвінка?",
+        "script_en": "Walk me through how your team handles new inbound requests today — from form-fill to first call?",
+        "framework": "SPIN — Situation"
+      }
+    ],
+    "diagnosis": [
+      {
+        "headline_uk": "Скільки лідів губиться на цьому шляху?",
+        "headline_en": "How many leads leak on that path?",
+        "script_uk": "З 100 лідів, які залишили заявку минулого місяця — до скількох ви реально дозвонились протягом години?",
+        "script_en": "Out of 100 leads that filled a form last month — how many did you actually reach within an hour?",
+        "framework": "MEDDPICC — Metrics"
+      }
+    ],
+    "vision": [],
+    "proposal": [
+      {
+        "headline_uk": "Anchor + option",
+        "headline_en": "Anchor + option",
+        "script_uk": "Клієнти вашого розміру платять {price} на місяць. Є два варіанти: {option_light} — {option_light_price}, або {option_full} — {option_full_price}. Який резонує?",
+        "script_en": "Customers your size pay {price} per month. Two options: {option_light} at {option_light_price}, or {option_full} at {option_full_price}. Which resonates?",
+        "framework": "Anchor + option"
+      }
+    ],
+    "objection": [],
+    "close": [
+      {
+        "headline_uk": "Наступний крок",
+        "headline_en": "Next step",
+        "script_uk": "Виглядає що фіт. Пропоную {next_step}. Вам зручно {date}?",
+        "script_en": "Looks like a fit. Next step: {next_step}. Does {date} work?",
+        "framework": "Assumptive close"
+      }
+    ]
+  }
+}
