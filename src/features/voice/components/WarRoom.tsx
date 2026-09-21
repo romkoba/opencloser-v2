@@ -17,6 +17,7 @@ import { DeepgramTranscriber, normalizeDeepgramLanguage } from "../lib/deepgram"
 import { getProviderKey, hasAnyProviderKey, useKeysStore } from "../../../stores/keys.store";
 import { assertLeadCallable } from "../../../services/lead.service";
 import { isDoNotCall, liveCallBlockReason } from "../../crm/lib/compliance";
+import { buildSalesDebrief } from "../../crm/lib/debrief";
 import { TranscriptPanel } from "./warroom/TranscriptPanel";
 import { IntelPanel } from "./warroom/IntelPanel";
 import { decodeBase64Pcm } from "../lib/pcm";
@@ -51,6 +52,7 @@ export function WarRoom({ lead, icp, onClose }: WarRoomProps) {
   const [transcript, setTranscript] = useState<TranscriptLine[]>([]);
   const [error, setError] = useState<string | null>(null);
   const [elapsedSeconds, setElapsedSeconds] = useState(0);
+  const elapsedSecondsRef = useRef(0);
 
   // Emotion & Sentiment
   const [emotionState, setEmotionState] = useState<EmotionState>({
@@ -90,6 +92,7 @@ export function WarRoom({ lead, icp, onClose }: WarRoomProps) {
   const startTimeRef = useRef(Date.now());
   const timeoutIdsRef = useRef<ReturnType<typeof setTimeout>[]>([]);
   const scriptProcessorRef = useRef<ScriptProcessorNode | null>(null);
+  const unresolvedPlaceholderAuditRef = useRef(new Set<string>());
 
   const safeSetTimeout = (fn: () => void, ms: number) => {
     const id = setTimeout(fn, ms);
@@ -134,7 +137,9 @@ export function WarRoom({ lead, icp, onClose }: WarRoomProps) {
   useEffect(() => {
     if (callState !== "active" && callState !== "objection_mode" && callState !== "closing") return;
     const interval = setInterval(() => {
-      setElapsedSeconds(Math.floor((Date.now() - startTimeRef.current) / 1000));
+      const nextElapsed = Math.floor((Date.now() - startTimeRef.current) / 1000);
+      elapsedSecondsRef.current = nextElapsed;
+      setElapsedSeconds(nextElapsed);
     }, 1000);
     return () => clearInterval(interval);
   }, [callState]);
@@ -195,7 +200,7 @@ export function WarRoom({ lead, icp, onClose }: WarRoomProps) {
         transcript,
         language: persona.language === "uk" ? "uk" : "en",
         meta: {
-          elapsedSec: elapsedSeconds,
+          elapsedSec: elapsedSecondsRef.current,
           productId: icp?.industry?.toLowerCase() || "opencloser",
         },
       },
@@ -212,7 +217,10 @@ export function WarRoom({ lead, icp, onClose }: WarRoomProps) {
         pain: icp?.painPoints?.[0] || undefined,
       },
       (event) => {
-        auditAppend(invoke, {
+        const auditKey = `${lead.id}:${event.actionKind}:${event.placeholder}`;
+        if (unresolvedPlaceholderAuditRef.current.has(auditKey)) return;
+        unresolvedPlaceholderAuditRef.current.add(auditKey);
+        void auditAppend(invoke, {
           event: "kb.placeholder_unresolved",
           actor: "system",
           targetId: lead.id,
@@ -231,7 +239,7 @@ export function WarRoom({ lead, icp, onClose }: WarRoomProps) {
     return () => {
       isCurrent = false;
     };
-  }, [transcript, elapsedSeconds, persona.language, icp, lead.id, lead.name, lead.company]);
+  }, [transcript, persona.language, icp, lead.id, lead.name, lead.company]);
 
   const buildSystemPrompt = (): string => {
     return buildCallSystemPrompt(persona, currentAxes, icp, lead);
@@ -516,13 +524,15 @@ export function WarRoom({ lead, icp, onClose }: WarRoomProps) {
     else if (durationSeconds < 15) status = "Voicemail";
 
     const callLogId = `call_${Date.now()}`;
+    const debrief = buildSalesDebrief(t);
     invoke("add_call_log", {
       id: callLogId, leadId: lead.id, durationSeconds,
       transcript: JSON.stringify(t), status,
+      debriefJson: JSON.stringify({ ...debrief, advisor: advisorReadout }),
     }).catch(console.error);
 
     onClose(t, durationSeconds);
-  }, [lead.id, onClose]);
+  }, [lead.id, onClose, advisorReadout]);
 
   const toggleMute = useCallback(() => {
     const next = !isMutedRef.current;

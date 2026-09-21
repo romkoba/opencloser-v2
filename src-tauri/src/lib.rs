@@ -9,6 +9,28 @@ mod secrets;
 use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
+const AUDIT_KEY_SERVICE: &str = "ai.opencloser.app";
+const AUDIT_KEY_NAME: &str = "audit_chain_key";
+
+fn load_audit_key() -> Result<Vec<u8>, String> {
+    use base64::{engine::general_purpose::STANDARD, Engine as _};
+    let entry = keyring::Entry::new(AUDIT_KEY_SERVICE, AUDIT_KEY_NAME)
+        .map_err(|e| format!("Audit keychain unavailable: {e}"))?;
+    match entry.get_password() {
+        Ok(encoded) => STANDARD
+            .decode(encoded)
+            .map_err(|e| format!("Stored audit key is invalid: {e}")),
+        Err(keyring::Error::NoEntry) => {
+            let key = uuid::Uuid::new_v4().as_bytes().to_vec();
+            entry
+                .set_password(&STANDARD.encode(&key))
+                .map_err(|e| format!("Could not persist audit key: {e}"))?;
+            Ok(key)
+        }
+        Err(e) => Err(format!("Could not read audit key: {e}")),
+    }
+}
+
 struct RelayState {
     port: u16,
     token: String,
@@ -40,8 +62,8 @@ pub fn run() {
             dotenvy::from_path("../.env").ok();
             db::schema::init(app.handle());
 
-            // Ephemeral per-launch key for tamper-evident HMAC audit log.
-            let audit_key = Arc::new(uuid::Uuid::new_v4().as_bytes().to_vec());
+            // Stable OS-keychain key lets the persistent audit chain verify after restart.
+            let audit_key = Arc::new(load_audit_key().map_err(|e| format!("{e}"))?);
             app.manage(audit::AuditState { key: audit_key });
 
             // Start voice relay server for OpenAI/ElevenLabs/Deepgram/Cartesia.

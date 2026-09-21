@@ -19,6 +19,14 @@ import { scoreQualification } from "./qualification";
 import { nextRung, rungToAction } from "./commitment-ladder";
 import { responseAction } from "./objection-responses";
 import { playbookAction } from "./playbook";
+import type {
+  AdvisorAction,
+  AdvisorInput,
+  AdvisorReadout,
+  BuyingSignal,
+  DealHealth,
+  SalesStage,
+} from "./types";
 export * from "./types";
 export * from "./placeholder-resolver";
 export * from "./stage-detector";

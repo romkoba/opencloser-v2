@@ -35,8 +35,8 @@ export function scoreQualification(
   // METRICS — did the prospect quantify pain?
   const metrics = Math.max(
     0.6 * has(signals, "current_solution_pain"),
-    0.9 *
-      anyProspectMatch(transcript, [
+    1.0 *
+    anyProspectMatch(transcript, [
         /\d+\s?(hours?|годин)/i,
         /\d+\s?(days?|днів)/i,
         /\d+\s?(percent|%|відсотк)/i,

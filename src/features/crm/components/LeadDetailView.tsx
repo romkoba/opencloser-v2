@@ -116,7 +116,7 @@ export function LeadDetailView({ lead, icp: _icp, onBack, onDial, onDelete, onSt
       await setLeadCompliance(lead.id, dnc, consent);
       patchLead(lead.id, {
         dnc: dnc ? 1 : 0,
-        opted_out_at: dnc ? new Date().toISOString() : null,
+        opted_out_at: dnc ? (current.opted_out_at ?? new Date().toISOString()) : current.opted_out_at,
         consent_at: consent ? new Date().toISOString() : null,
       });
     } catch (err) {

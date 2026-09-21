@@ -369,14 +369,14 @@ pub fn set_lead_compliance(
     let conn = open_db(&app)?;
     let dnc_flag: i32 = if dnc { 1 } else { 0 };
     let consent_flag: i32 = if consent { 1 } else { 0 };
-    let before_compliance = load_compliance(&conn, &id).ok();
+    let before_compliance = load_compliance(&conn, &id)?;
 
     let updated = conn
         .execute(
             "UPDATE leads SET
                 dnc = ?1,
-                opted_out_at = CASE WHEN ?1 = 1 THEN datetime('now') ELSE NULL END,
-                consent_at = CASE WHEN ?2 = 1 THEN datetime('now') ELSE NULL END
+                opted_out_at = CASE WHEN ?1 = 1 THEN COALESCE(opted_out_at, datetime('now')) ELSE opted_out_at END,
+                consent_at = CASE WHEN ?2 = 1 THEN COALESCE(consent_at, datetime('now')) ELSE NULL END
              WHERE id = ?3",
             rusqlite::params![dnc_flag, consent_flag, id],
         )
@@ -385,43 +385,42 @@ pub fn set_lead_compliance(
         return Err(format!("Lead not found: {}", id));
     }
 
-    if let Some((old_dnc, old_consent, old_opt_out)) = before_compliance {
-        let before_json = serde_json::json!({
-            "dnc": old_dnc != 0,
-            "consent_at": old_consent,
-            "opted_out_at": old_opt_out,
-        });
-        let after_json = serde_json::json!({
-            "dnc": dnc,
-            "consent": consent,
-        });
+    let (old_dnc, old_consent, old_opt_out) = before_compliance;
+    let before_json = serde_json::json!({
+        "dnc": old_dnc != 0,
+        "consent_at": old_consent,
+        "opted_out_at": old_opt_out,
+    });
+    let after_json = serde_json::json!({
+        "dnc": dnc,
+        "consent": consent,
+    });
 
-        if dnc {
-            let _ = crate::audit::log_event(
-                &app,
-                &crate::audit::AuditPayload {
-                    actor: "user".into(),
-                    event: "lead.dnc_set".into(),
-                    target_id: Some(id.clone()),
-                    before: Some(before_json.clone()),
-                    after: Some(after_json.clone()),
-                    note: Some("DNC marked by user".into()),
-                },
-            );
-        }
-        if consent {
-            let _ = crate::audit::log_event(
-                &app,
-                &crate::audit::AuditPayload {
-                    actor: "user".into(),
-                    event: "lead.consent_recorded".into(),
-                    target_id: Some(id.clone()),
-                    before: Some(before_json),
-                    after: Some(after_json),
-                    note: Some("Recording consent captured".into()),
-                },
-            );
-        }
+    let event = if dnc && old_dnc == 0 {
+        Some(("lead.dnc_set", "DNC marked by user"))
+    } else if !dnc && old_dnc != 0 {
+        Some(("lead.dnc_cleared", "DNC flag cleared; prior opt-out remains recorded"))
+    } else if consent && old_consent.is_none() {
+        Some(("lead.consent_recorded", "Recording consent captured"))
+    } else if !consent && old_consent.is_some() {
+        Some(("lead.consent_revoked", "Recording consent revoked"))
+    } else {
+        None
+    };
+
+    if let Some((event, note)) = event {
+        crate::audit::log_event(
+            &app,
+            &crate::audit::AuditPayload {
+                actor: "user".into(),
+                event: event.into(),
+                target_id: Some(id),
+                before: Some(before_json),
+                after: Some(after_json),
+                note: Some(note.into()),
+            },
+        )
+        .map_err(|e| format!("Compliance audit failed; change must be reviewed: {e}"))?;
     }
 
     Ok(())
@@ -432,18 +431,19 @@ pub fn assert_lead_callable(app: AppHandle, id: String, live: bool) -> Result<()
     let conn = open_db(&app)?;
     let res = refuse_if_not_callable(&conn, &id, live);
     if let Err(ref e) = res {
-        if e.contains("Do Not Call") {
-            let _ = crate::audit::log_event(
+        if e.contains("Do Not Call") || e.contains("opted out") {
+            crate::audit::log_event(
                 &app,
                 &crate::audit::AuditPayload {
                     actor: "system".into(),
                     event: "call.blocked_dnc".into(),
-                    target_id: Some(id),
+                    target_id: Some(id.clone()),
                     before: None,
                     after: None,
                     note: Some(e.clone()),
                 },
-            );
+            )
+            .map_err(|audit_err| format!("Call block audit failed: {audit_err}"))?;
         }
     }
     res

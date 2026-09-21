@@ -57,8 +57,12 @@ describe("assertWithinBudget", () => {
   });
 
   it("rejects when weekly cap would be exceeded", async () => {
+    const weeklyOnlyLimits = {
+      ...DEFAULT_LIMITS.gemini,
+      dailyTokens: DEFAULT_LIMITS.gemini.weeklyTokens + 1_000,
+    };
     await recordSpend(kv, "gemini", DEFAULT_LIMITS.gemini.weeklyTokens - 500);
-    await expect(assertWithinBudget(kv, "gemini", 1_000)).rejects.toMatchObject({
+    await expect(assertWithinBudget(kv, "gemini", 1_000, weeklyOnlyLimits)).rejects.toMatchObject({
       scope: "week",
     });
   });

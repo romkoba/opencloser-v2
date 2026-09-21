@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from "vitest";
-import { makeMemoryKv, makeTauriKv } from "../lib/kv-tauri";
+import { makeMemoryKv, makeTauriKv, type TauriInvoke } from "../lib/kv-tauri";
 
 describe("makeMemoryKv", () => {
   it("round-trips JSON values", async () => {
@@ -23,19 +23,21 @@ describe("makeMemoryKv", () => {
 
 describe("makeTauriKv", () => {
   it("calls kv_get with the right args", async () => {
-    const invoke = vi.fn(async (cmd: string, _args: unknown) => {
-      if (cmd === "kv_get") return JSON.stringify({ hello: "world" });
+    const invokeMock = vi.fn(async <T>(cmd: string, _args?: Record<string, unknown>): Promise<T> => {
+      if (cmd === "kv_get") return JSON.stringify({ hello: "world" }) as T;
       throw new Error("unexpected " + cmd);
     });
+    const invoke = invokeMock as unknown as TauriInvoke;
     const kv = makeTauriKv(invoke);
     expect(await kv.get("k")).toEqual({ hello: "world" });
-    expect(invoke).toHaveBeenCalledWith("kv_get", { key: "k" });
+    expect(invokeMock).toHaveBeenCalledWith("kv_get", { key: "k" });
   });
 
   it("serialises on set", async () => {
-    const invoke = vi.fn(async () => undefined);
+    const invokeMock = vi.fn(async <T>(): Promise<T> => undefined as T);
+    const invoke = invokeMock as unknown as TauriInvoke;
     const kv = makeTauriKv(invoke);
     await kv.set("k", { a: 1 });
-    expect(invoke).toHaveBeenCalledWith("kv_set", { key: "k", value: '{"a":1}' });
+    expect(invokeMock).toHaveBeenCalledWith("kv_set", { key: "k", value: '{"a":1}' });
   });
 });

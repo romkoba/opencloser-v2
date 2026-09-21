@@ -39,6 +39,14 @@ export interface UnresolvedPlaceholderEvent {
 export type UnresolvedCallback = (event: UnresolvedPlaceholderEvent) => void;
 
 const PLACEHOLDER_RE = /\{([a-zA-Z0-9_]+)\}/g;
+const NUMERIC_PLACEHOLDER_RE = /(price|cost|hour|amount|budget|saving|rate|percent|percentage|timeline|guarantee|inaction|outcome|days?|weeks?|months?)/i;
+
+function isSafeKbValue(placeholder: string, value: string): boolean {
+  if (!NUMERIC_PLACEHOLDER_RE.test(placeholder)) return true;
+  // Numeric/commercial slots may only receive a KB line containing an explicit
+  // measurable value. Free-form prose is suppressed instead of being spoken.
+  return /\d/.test(value) || /guarantee|безкоштовн|money[- ]back/i.test(value);
+}
 
 /**
  * Synchronous resolution for known runtime values.
@@ -104,8 +112,11 @@ export async function resolveActionPlaceholders(
         // If the top chunk contains meaningful text, extract first relevant line
         const snippet = top.text.trim();
         if (snippet) {
-          resolvedValue = snippet.split("\n")[0].substring(0, 80);
-          kbSources.push({ id: top.source, updated_at: new Date().toISOString().slice(0, 10) });
+          const candidate = snippet.split("\n")[0].substring(0, 80);
+          if (isSafeKbValue(ph, candidate)) {
+            resolvedValue = candidate;
+            kbSources.push({ id: top.source, updated_at: new Date().toISOString().slice(0, 10) });
+          }
         }
       }
     } catch {

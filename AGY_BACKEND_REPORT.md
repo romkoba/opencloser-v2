@@ -14,7 +14,7 @@ Hardening and audit integration for OpenCloser backend (`src-tauri`), preserving
 - `src-tauri/src/db/schema.rs` — Upgraded schema to v9 (`debrief_json` on `call_logs`, `audit_events`, `budget_spent`), wired WAL pragma helper in `init()`, updated migrations and seed calls.
 - `src-tauri/src/db/commands.rs` — Open DB with WAL pragmas, integrated `debrief_json` in call log queries and insertion, instrumented compliance mutations and DNC call blocks with tamper-evident audit logging.
 - `src-tauri/src/audit.rs` — Append-only HMAC-SHA256 audit chain implementation and Tauri commands (`audit_append`, `audit_verify_chain`).
-- `src-tauri/src/lib.rs` — Managed `AuditState` with ephemeral per-launch key, registered `audit_append` and `audit_verify_chain` commands.
+- `src-tauri/src/lib.rs` — Managed `AuditState` with a stable OS-keychain HMAC key, registered `audit_append` and `audit_verify_chain` commands.
 - `src-tauri/tests/relay_fail_closed.rs` — Fail-closed relay contract test.
 
 ## Schema Compatibility Decisions
@@ -26,8 +26,10 @@ Hardening and audit integration for OpenCloser backend (`src-tauri`), preserving
 ## Verification
 - **Status**: Not run (per explicit user instruction: "Do NOT run cargo, tests, builds, watchers, or background tasks").
 - Static inspection completed: all imports, type signatures, Tauri command registrations, and SQLite DDL/queries inspected for correctness.
+- External verification after integration: `npm run lint` passed; serial Vitest `41 files / 280 tests` passed; `npm run build` passed; core Rust tests passed (`compliance-core 8`, `hiring-core 33`, `kb-core 15`). Full app `cargo check --lib` was blocked by Windows paging-file exhaustion in the host toolchain.
 
 ## Blockers / Risks
-- None identified in code diff. Live verification deferred to outer test runner.
+- Full app `cargo check --lib` remains unverified because the Windows GNU toolchain exhausted the host paging file (OS error 1455); dependency-free core tests pass.
+- Live provider E2E and installer/code signing remain out of scope.
 
 AGY_BACKEND_DONE

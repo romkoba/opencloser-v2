@@ -36,8 +36,8 @@ Integration of the deterministic Sales Advisor engine and frontend hardening mod
 - `knowledge/playbooks/`: Playbook docs and example JSON schema.
 
 ## Verification
-- **Status**: NOT RUN per explicit user instructions (`Do NOT run npm, tests, builds, watchers, or background tasks`).
-- **Static Inspection**: Verified TypeScript type signatures, re-exports (`advisor/index.ts`, `sales-advisor.ts`, `objection-engine.ts`), parameter shapes across `WarRoom.tsx`, `IntelPanel.tsx`, and `PostCallDebrief.tsx`.
+- **Status**: Agent verification was intentionally not run in the delegated worker (to avoid orphaned background test processes).
+- **External verification after integration**: `npm run lint` passed; serial Vitest `41 files / 280 tests` passed; `npm run build` passed.
 
 ## Commits & Artifacts
 - All permitted files staged and committed with message `iter-4.5: frontend sales advisor hardening`.

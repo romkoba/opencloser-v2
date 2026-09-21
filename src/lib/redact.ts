@@ -28,7 +28,7 @@ export interface RedactResult {
 const EMAIL_RE = /\b[A-Z0-9._%+-]+@[A-Z0-9.-]+\.[A-Z]{2,}\b/gi;
 const IP_RE = /\b(?:\d{1,3}\.){3}\d{1,3}\b/g;
 // International phone: optional +, optional (), 7..15 digits with spaces/hyphens.
-const PHONE_RE = /(?<![\dA-Za-z])\+?\d(?:[\d\s().-]{6,17}\d)(?!\d)/g;
+const PHONE_RE = /(?<![\dA-Za-z.])\+?\d(?:[\d\s()\-]{6,17}\d)(?![\d.])/g;
 // IPN / tax id (Ukraine): exactly 10 digits, not preceded/followed by another digit.
 const IPN_RE = /(?<!\d)\d{10}(?!\d)/g;
 // URL — keep protocol + host, drop path/query.

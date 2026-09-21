@@ -10,6 +10,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import { getProviderKey } from "../../stores/keys.store";
+import { redactDeep } from "../../lib/redact";
 import { getLeads, assertLeadCallable, addLeadNote } from "../../services/lead.service";
 import type { Lead } from "../../types";
 import { isDoNotCall } from "../crm/lib/compliance";
@@ -100,8 +101,9 @@ export function CopilotView() {
       setBusy(true);
       try {
         const apiKey = await getProviderKey("gemini_api_key");
+        const sanitizedWindow = redactDeep(buildTranscriptWindow(lines));
         const result = await invoke<CopilotTurnResult>("copilot_turn", {
-          transcriptWindow: buildTranscriptWindow(lines),
+          transcriptWindow: sanitizedWindow,
           domain,
           apiKey: apiKey || undefined,
         });
