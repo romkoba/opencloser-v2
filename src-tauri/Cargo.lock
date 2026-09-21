@@ -98,9 +98,11 @@ name = "app"
 version = "0.1.0"
 dependencies = [
  "base64 0.22.1",
+ "compliance-core",
  "dotenvy",
  "futures-util",
  "hiring-core",
+ "hmac",
  "kb-core",
  "keyring",
  "log",
@@ -108,6 +110,7 @@ dependencies = [
  "rusqlite",
  "serde",
  "serde_json",
+ "sha2",
  "tauri",
  "tauri-build",
  "tauri-plugin-log",
@@ -473,6 +476,10 @@ dependencies = [
  "bytes",
  "memchr",
 ]
+
+[[package]]
+name = "compliance-core"
+version = "0.1.0"
 
 [[package]]
 name = "concurrent-queue"

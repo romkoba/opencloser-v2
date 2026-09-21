@@ -1,11 +1,12 @@
 mod agy;
 mod ai;
+mod audit;
 mod db;
 mod hiring;
 mod relay;
 mod secrets;
 
-use std::sync::Mutex;
+use std::sync::{Arc, Mutex};
 use tauri::Manager;
 
 struct RelayState {
@@ -39,7 +40,11 @@ pub fn run() {
             dotenvy::from_path("../.env").ok();
             db::schema::init(app.handle());
 
-            // Start voice relay server for OpenAI/ElevenLabs/Deepgram.
+            // Ephemeral per-launch key for tamper-evident HMAC audit log.
+            let audit_key = Arc::new(uuid::Uuid::new_v4().as_bytes().to_vec());
+            app.manage(audit::AuditState { key: audit_key });
+
+            // Start voice relay server for OpenAI/ElevenLabs/Deepgram/Cartesia.
             // A per-launch random token gates the loopback socket so that
             // random local processes cannot spend our provider credits.
             let relay_token = uuid::Uuid::new_v4().simple().to_string();
@@ -67,6 +72,8 @@ pub fn run() {
             db::commands::delete_lead,
             db::commands::set_lead_compliance,
             db::commands::assert_lead_callable,
+            audit::audit_append,
+            audit::audit_verify_chain,
             ai::gemini::generate_demo_leads,
             ai::gemini::process_onboarding_chat,
             ai::gemini::analyze_call_transcript,

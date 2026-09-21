@@ -4,14 +4,13 @@ use tauri::{AppHandle, Manager};
 
 const ALLOWED_LEAD_STATUSES: &[&str] = &["Discovery", "Outbound Call", "Audit Requested", "Closed"];
 
-fn open_db(app: &AppHandle) -> Result<Connection, String> {
+pub(crate) fn open_db(app: &AppHandle) -> Result<Connection, String> {
     let app_dir = app
         .path()
         .app_data_dir()
         .map_err(|e| format!("App data dir unavailable: {}", e))?;
     let conn = Connection::open(app_dir.join("opencloser.db")).map_err(|e| e.to_string())?;
-    conn.pragma_update(None, "foreign_keys", "ON")
-        .map_err(|e| e.to_string())?;
+    crate::db::wal::apply(&conn).map_err(|e| e.to_string())?;
     Ok(conn)
 }
 
@@ -156,6 +155,7 @@ pub struct CallLog {
     pub created_at: String,
     pub lead_name: Option<String>,
     pub lead_company: Option<String>,
+    pub debrief_json: Option<String>,
 }
 
 #[tauri::command]
@@ -164,7 +164,7 @@ pub fn get_call_logs(app: AppHandle) -> Result<Vec<CallLog>, String> {
 
     let mut stmt = conn
         .prepare(
-            "SELECT c.id, c.lead_id, c.duration_seconds, c.transcript, c.status, COALESCE(c.sentiment,'Neutral'), c.created_at, l.name as lead_name, l.company as lead_company 
+            "SELECT c.id, c.lead_id, c.duration_seconds, c.transcript, c.status, COALESCE(c.sentiment,'Neutral'), c.created_at, l.name as lead_name, l.company as lead_company, COALESCE(c.debrief_json, '{}')
              FROM call_logs c 
              LEFT JOIN leads l ON c.lead_id = l.id 
              ORDER BY c.created_at DESC"
@@ -183,6 +183,7 @@ pub fn get_call_logs(app: AppHandle) -> Result<Vec<CallLog>, String> {
                 created_at: row.get(6)?,
                 lead_name: row.get(7).ok(),
                 lead_company: row.get(8).ok(),
+                debrief_json: row.get::<_, Option<String>>(9).ok().flatten(),
             })
         })
         .map_err(|e| e.to_string())?;
@@ -203,13 +204,16 @@ pub fn add_call_log(
     duration_seconds: i32,
     transcript: String,
     status: String,
+    debrief_json: Option<String>,
 ) -> Result<(), String> {
     let conn = open_db(&app)?;
     refuse_if_not_callable(&conn, &lead_id, false)?;
 
+    let debrief = debrief_json.unwrap_or_else(|| "{}".into());
+
     conn.execute(
-        "INSERT INTO call_logs (id, lead_id, duration_seconds, transcript, status) VALUES (?1, ?2, ?3, ?4, ?5)",
-        rusqlite::params![id, lead_id, duration_seconds, transcript, status],
+        "INSERT INTO call_logs (id, lead_id, duration_seconds, transcript, status, debrief_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+        rusqlite::params![id, lead_id, duration_seconds, transcript, status, debrief],
     )
     .map_err(|e| e.to_string())?;
 
@@ -222,7 +226,7 @@ pub fn get_lead_call_logs(app: AppHandle, lead_id: String) -> Result<Vec<CallLog
 
     let mut stmt = conn
         .prepare(
-            "SELECT c.id, c.lead_id, c.duration_seconds, c.transcript, c.status, COALESCE(c.sentiment,'Neutral'), c.created_at, l.name, l.company
+            "SELECT c.id, c.lead_id, c.duration_seconds, c.transcript, c.status, COALESCE(c.sentiment,'Neutral'), c.created_at, l.name, l.company, COALESCE(c.debrief_json, '{}')
              FROM call_logs c
              LEFT JOIN leads l ON c.lead_id = l.id
              WHERE c.lead_id = ?1
@@ -242,6 +246,7 @@ pub fn get_lead_call_logs(app: AppHandle, lead_id: String) -> Result<Vec<CallLog
                 created_at: row.get(6)?,
                 lead_name: row.get(7).ok(),
                 lead_company: row.get(8).ok(),
+                debrief_json: row.get::<_, Option<String>>(9).ok().flatten(),
             })
         })
         .map_err(|e| e.to_string())?;
@@ -364,6 +369,8 @@ pub fn set_lead_compliance(
     let conn = open_db(&app)?;
     let dnc_flag: i32 = if dnc { 1 } else { 0 };
     let consent_flag: i32 = if consent { 1 } else { 0 };
+    let before_compliance = load_compliance(&conn, &id).ok();
+
     let updated = conn
         .execute(
             "UPDATE leads SET
@@ -377,11 +384,67 @@ pub fn set_lead_compliance(
     if updated == 0 {
         return Err(format!("Lead not found: {}", id));
     }
+
+    if let Some((old_dnc, old_consent, old_opt_out)) = before_compliance {
+        let before_json = serde_json::json!({
+            "dnc": old_dnc != 0,
+            "consent_at": old_consent,
+            "opted_out_at": old_opt_out,
+        });
+        let after_json = serde_json::json!({
+            "dnc": dnc,
+            "consent": consent,
+        });
+
+        if dnc {
+            let _ = crate::audit::log_event(
+                &app,
+                &crate::audit::AuditPayload {
+                    actor: "user".into(),
+                    event: "lead.dnc_set".into(),
+                    target_id: Some(id.clone()),
+                    before: Some(before_json.clone()),
+                    after: Some(after_json.clone()),
+                    note: Some("DNC marked by user".into()),
+                },
+            );
+        }
+        if consent {
+            let _ = crate::audit::log_event(
+                &app,
+                &crate::audit::AuditPayload {
+                    actor: "user".into(),
+                    event: "lead.consent_recorded".into(),
+                    target_id: Some(id.clone()),
+                    before: Some(before_json),
+                    after: Some(after_json),
+                    note: Some("Recording consent captured".into()),
+                },
+            );
+        }
+    }
+
     Ok(())
 }
 
 #[tauri::command]
 pub fn assert_lead_callable(app: AppHandle, id: String, live: bool) -> Result<(), String> {
     let conn = open_db(&app)?;
-    refuse_if_not_callable(&conn, &id, live)
+    let res = refuse_if_not_callable(&conn, &id, live);
+    if let Err(ref e) = res {
+        if e.contains("Do Not Call") {
+            let _ = crate::audit::log_event(
+                &app,
+                &crate::audit::AuditPayload {
+                    actor: "system".into(),
+                    event: "call.blocked_dnc".into(),
+                    target_id: Some(id),
+                    before: None,
+                    after: None,
+                    note: Some(e.clone()),
+                },
+            );
+        }
+    }
+    res
 }

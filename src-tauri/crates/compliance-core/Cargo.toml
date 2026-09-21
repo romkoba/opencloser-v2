@@ -1,0 +1,12 @@
+[package]
+name = "compliance-core"
+version = "0.1.0"
+edition = "2021"
+description = "Pure-logic compliance gates (DNC, consent, budget-scope) for OpenCloser. Lives outside the app crate so windows-gnu cdylib does NOT block `cargo test` (see project/AGENTS.md L97-99)."
+license = "MIT"
+
+[lib]
+path = "src/lib.rs"
+
+[dependencies]
+# Intentionally zero deps. Same pattern as kb-core.

@@ -5,7 +5,7 @@ use tauri::{AppHandle, Manager};
 
 /// Latest schema version. Bump this and add a migration step below for
 /// every schema change; `PRAGMA user_version` tracks what has been applied.
-const SCHEMA_VERSION: i64 = 8;
+const SCHEMA_VERSION: i64 = 9;
 
 pub fn init(app_handle: &AppHandle) {
     let app_dir = app_handle
@@ -20,14 +20,7 @@ pub fn init(app_handle: &AppHandle) {
     let db_path = app_dir.join("opencloser.db");
     let conn = Connection::open(&db_path).expect("Failed to open SQLite database");
 
-    conn.execute_batch(
-        "
-        PRAGMA journal_mode = WAL;
-        PRAGMA synchronous = NORMAL;
-        PRAGMA foreign_keys = ON;
-        ",
-    )
-    .expect("Failed to set pragmas");
+    crate::db::wal::apply(&conn).expect("Failed to set SQLite WAL and safety pragmas");
 
     // Bring new databases straight to the latest shape.
     conn.execute_batch(BASE_SCHEMA)
@@ -95,6 +88,7 @@ const BASE_SCHEMA: &str = "
         sentiment TEXT DEFAULT 'Neutral',
         objections_handled TEXT DEFAULT '[]',
         emotion_log TEXT DEFAULT '[]',
+        debrief_json TEXT NOT NULL DEFAULT '{}',
         created_at DATETIME DEFAULT CURRENT_TIMESTAMP,
         FOREIGN KEY(lead_id) REFERENCES leads(id) ON DELETE CASCADE
     );
@@ -145,6 +139,31 @@ const BASE_SCHEMA: &str = "
     CREATE INDEX IF NOT EXISTS idx_kb_chunks_domain ON kb_chunks(domain, embedder);
     CREATE INDEX IF NOT EXISTS idx_kb_chunks_domain_vacancy
         ON kb_chunks(domain, vacancy_id);
+
+    CREATE TABLE IF NOT EXISTS audit_events (
+        id             INTEGER PRIMARY KEY AUTOINCREMENT,
+        ts             TEXT    NOT NULL,
+        actor          TEXT    NOT NULL,
+        event          TEXT    NOT NULL,
+        target_id      TEXT,
+        before_json    TEXT,
+        after_json     TEXT,
+        note           TEXT,
+        prev_hash      TEXT    NOT NULL,
+        integrity_hash TEXT    NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS idx_audit_events_ts     ON audit_events(ts);
+    CREATE INDEX IF NOT EXISTS idx_audit_events_event  ON audit_events(event);
+    CREATE INDEX IF NOT EXISTS idx_audit_events_target ON audit_events(target_id);
+
+    CREATE TABLE IF NOT EXISTS budget_spent (
+        provider    TEXT PRIMARY KEY,
+        day_key     TEXT NOT NULL,
+        week_key    TEXT NOT NULL,
+        day_tokens  INTEGER NOT NULL DEFAULT 0,
+        week_tokens INTEGER NOT NULL DEFAULT 0,
+        updated_at  TEXT NOT NULL
+    );
 ";
 
 fn user_version(conn: &Connection) -> i64 {
@@ -243,6 +262,7 @@ fn run_migrations(conn: &Connection) {
         ] {
             safe_alter(index);
         }
+        version = 5;
         set_user_version(conn, 5);
     }
 
@@ -251,6 +271,7 @@ fn run_migrations(conn: &Connection) {
         safe_alter("ALTER TABLE leads ADD COLUMN dnc INTEGER NOT NULL DEFAULT 0");
         safe_alter("ALTER TABLE leads ADD COLUMN consent_at TEXT DEFAULT NULL");
         safe_alter("ALTER TABLE leads ADD COLUMN opted_out_at TEXT DEFAULT NULL");
+        version = 6;
         set_user_version(conn, 6);
     }
 
@@ -273,14 +294,15 @@ fn run_migrations(conn: &Connection) {
             log::error!("Failed to create kb_chunks: {}", e);
         }
         safe_alter("CREATE INDEX IF NOT EXISTS idx_kb_chunks_domain ON kb_chunks(domain, embedder)");
+        version = 7;
         set_user_version(conn, 7);
     }
 
     // v7 → v8: P1 hiring vertical (P1-RECRUITMENT-HIRING.md §1) — five
     // hiring tables, nullable kb_chunks.vacancy_id / doc_type, and the
     // (domain, vacancy_id) retrieval index. Existing course seed stays
-    // domain="recruitment" — nothing is mass-migrated. Fresh databases
-    // already have this shape, so ALTERs may report "duplicate column"
+    // domain=\"recruitment\" — nothing is mass-migrated. Fresh databases
+    // already have this shape, so ALTERs may report \"duplicate column\"
     // (absorbed by safe_alter, same as earlier column migrations).
     if version < 8 {
         for ddl in [
@@ -298,7 +320,43 @@ fn run_migrations(conn: &Connection) {
             safe_alter(step);
         }
         safe_alter(hiring_core::ddl::KB_CHUNKS_V8_INDEX);
+        version = 8;
         set_user_version(conn, 8);
+    }
+
+    // v8 → v9: hardening pack — additive debrief_json on call_logs, audit_events table, budget_spent table
+    if version < 9 {
+        safe_alter("ALTER TABLE call_logs ADD COLUMN debrief_json TEXT NOT NULL DEFAULT '{}'");
+        if let Err(e) = conn.execute_batch(
+            "CREATE TABLE IF NOT EXISTS audit_events (
+                id             INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts             TEXT    NOT NULL,
+                actor          TEXT    NOT NULL,
+                event          TEXT    NOT NULL,
+                target_id      TEXT,
+                before_json    TEXT,
+                after_json     TEXT,
+                note           TEXT,
+                prev_hash      TEXT    NOT NULL,
+                integrity_hash TEXT    NOT NULL
+            );
+            CREATE INDEX IF NOT EXISTS idx_audit_events_ts     ON audit_events(ts);
+            CREATE INDEX IF NOT EXISTS idx_audit_events_event  ON audit_events(event);
+            CREATE INDEX IF NOT EXISTS idx_audit_events_target ON audit_events(target_id);
+
+            CREATE TABLE IF NOT EXISTS budget_spent (
+                provider    TEXT PRIMARY KEY,
+                day_key     TEXT NOT NULL,
+                week_key    TEXT NOT NULL,
+                day_tokens  INTEGER NOT NULL DEFAULT 0,
+                week_tokens INTEGER NOT NULL DEFAULT 0,
+                updated_at  TEXT NOT NULL
+            );"
+        ) {
+            log::error!("Failed to create hardening v9 tables: {}", e);
+        }
+        version = 9;
+        set_user_version(conn, 9);
     }
 
     info!(
@@ -461,16 +519,16 @@ fn seed_data(conn: &Connection) {
         {"role": "user", "text": "Looking forward to it. Thanks for the call."}
     ])).unwrap();
 
-    let seed_calls: &[(&str, &str, i32, &str, &str)] = &[
-        ("call_1", "lead_4", 512, &call_1_transcript, "Success"),
-        ("call_2", "lead_3", 22, &call_2_transcript, "Voicemail"),
-        ("call_3", "lead_9", 735, &call_3_transcript, "Success"),
+    let seed_calls: &[(&str, &str, i32, &str, &str, &str)] = &[
+        ("call_1", "lead_4", 512, &call_1_transcript, "Success", "{}"),
+        ("call_2", "lead_3", 22, &call_2_transcript, "Voicemail", "{}"),
+        ("call_3", "lead_9", 735, &call_3_transcript, "Success", "{}"),
     ];
 
-    for (id, lead_id, duration, transcript, status) in seed_calls {
+    for (id, lead_id, duration, transcript, status, debrief_json) in seed_calls {
         conn.execute(
-            "INSERT INTO call_logs (id, lead_id, duration_seconds, transcript, status) VALUES (?1, ?2, ?3, ?4, ?5)",
-            rusqlite::params![id, lead_id, duration, transcript, status],
+            "INSERT INTO call_logs (id, lead_id, duration_seconds, transcript, status, debrief_json) VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            rusqlite::params![id, lead_id, duration, transcript, status, debrief_json],
         )
         .expect("Failed to seed call log");
     }

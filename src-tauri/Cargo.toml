@@ -9,7 +9,7 @@ edition = "2021"
 rust-version = "1.77.2"
 
 [workspace]
-members = ["crates/kb-core", "crates/hiring-core"]
+members = ["crates/kb-core", "crates/hiring-core", "crates/compliance-core"]
 
 # See more keys and their definitions at https://doc.rust-lang.org/cargo/reference/manifest.html
 
@@ -37,5 +37,8 @@ futures-util = "0.3"
 uuid = { version = "1", features = ["v4"] }
 base64 = "0.22"
 keyring = "3"
+hmac = "0.12"
+sha2 = "0.10"
 kb-core = { path = "crates/kb-core" }
 hiring-core = { path = "crates/hiring-core" }
+compliance-core = { path = "crates/compliance-core" }

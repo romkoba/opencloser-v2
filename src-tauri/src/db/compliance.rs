@@ -1,15 +1,23 @@
 //! Call-compliance gates: DNC / opt-out / consent.
 //!
-//! Pure functions so the contract can be unit-tested without a Tauri AppHandle.
+//! Re-exports and wraps `compliance_core` to preserve compatibility with existing
+//! commands and unit tests.
+
+pub use compliance_core::{
+    apply_consent, apply_dnc, assert_callable as assert_core_callable, CallBlocked, LeadCompliance,
+    SessionKind,
+};
 
 pub fn assert_callable(dnc: i32, opted_out_at: Option<&str>) -> Result<(), String> {
-    if dnc != 0 {
-        return Err("Lead is on the Do Not Call list".into());
-    }
-    if opted_out_at.is_some_and(|value| !value.trim().is_empty()) {
-        return Err("Lead has opted out".into());
-    }
-    Ok(())
+    let lead = LeadCompliance {
+        id: "lead".into(),
+        dnc: dnc != 0,
+        consent_recording_at: None,
+        opted_out_at: opted_out_at
+            .filter(|value| !value.trim().is_empty())
+            .map(|v| v.to_string()),
+    };
+    compliance_core::assert_callable(&lead, SessionKind::Demo).map_err(|e| e.to_string())
 }
 
 pub fn assert_live_callable(
@@ -17,11 +25,17 @@ pub fn assert_live_callable(
     opted_out_at: Option<&str>,
     consent_at: Option<&str>,
 ) -> Result<(), String> {
-    assert_callable(dnc, opted_out_at)?;
-    if !consent_at.is_some_and(|value| !value.trim().is_empty()) {
-        return Err("Record consent before a live provider call".into());
-    }
-    Ok(())
+    let lead = LeadCompliance {
+        id: "lead".into(),
+        dnc: dnc != 0,
+        consent_recording_at: consent_at
+            .filter(|value| !value.trim().is_empty())
+            .map(|v| v.to_string()),
+        opted_out_at: opted_out_at
+            .filter(|value| !value.trim().is_empty())
+            .map(|v| v.to_string()),
+    };
+    compliance_core::assert_callable(&lead, SessionKind::Live).map_err(|e| e.to_string())
 }
 
 #[cfg(test)]
